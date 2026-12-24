@@ -2,23 +2,31 @@
 
 レシートの写真やPDFをAI(Google Gemini)が読み取り、「集金管理台帳」と同じ形のExcelファイルに1行ずつ追記するサイトです。台帳は、サーバーにするPCの中に保存します。Google スプレッドシートや OneDrive のExcelも、設定すれば選べます。利用者ごとにログインし、APIキーは各自のものを使います。
 
+## 初めて使うPCでの準備
+
+Node.js 22.2以降とPython 3が必要です。追加のライブラリはありません。
+
+1. このリポジトリをダウンロードし、フォルダを開く
+
+   ```
+   git clone https://github.com/Aqua-shirakaze/receipt-ledger.git
+   cd receipt-ledger
+   ```
+
+2. 空の台帳を、元の集金管理台帳のExcelから作る(店舗情報を含むため、GitHubには入れていません)
+
+   ```
+   mkdir template
+   python scripts/build-template.py 元ファイル.xlsx template/ledger.xlsx
+   ```
+
 ## 起動
 
 ```
 npm start
 ```
 
-Node.js 22以降が必要です。追加のインストールはありません。
-
 ブラウザで http://localhost:3000 を開きます。停止は Ctrl+C です。
-
-### 初めて使うPCでの準備
-
-店舗情報を含む `template/ledger.xlsx` はGitHubに入れていません。元の集金管理台帳のExcelから作ります。
-
-```
-python scripts/build-template.py 元ファイル.xlsx template/ledger.xlsx
-```
 
 ### このPCで常に動かす(Windows)
 
@@ -46,7 +54,7 @@ AIのAPIキーは `.env` ではなく、利用者がそれぞれサイトの「�
 
 ### Google スプレッドシートに保存する場合
 
-`.env.example` を `.env` という名前でコピーし、下の手順で値を入れて起動し直します(Excelの場合も同じ)。
+`.env.example` を `.env` という名前でコピーし、下の手順で値を入れて起動し直します(OneDriveの場合も同じ)。
 
 1. https://console.cloud.google.com/ でプロジェクトを作り、「Google Drive API」と「Google Sheets API」を有効にする
 2. 「Google Auth Platform」でアプリ名などを入力し、対象を「外部」にして「アプリを公開」する(テスト中のままだと7日ごとに再登録が必要)
@@ -54,7 +62,7 @@ AIのAPIキーは `.env` ではなく、利用者がそれぞれサイトの「�
 4. クライアントを種類「ウェブ アプリケーション」で作り、承認済みのリダイレクト URI に `http://localhost:3000/auth/google/callback` を入れる
 5. クライアントIDとシークレットを `.env` に入れる
 
-### Excel(OneDrive)に保存する場合
+### OneDrive のExcelに保存する場合
 
 1. https://entra.microsoft.com/ の「アプリの登録」で新規登録し、「任意の組織のアカウントと個人用 Microsoft アカウント」を選ぶ
 2. リダイレクト URI に種類「Web」で `http://localhost:3000/auth/microsoft/callback` を入れる
@@ -72,12 +80,13 @@ AIのAPIキーは `.env` ではなく、利用者がそれぞれサイトの「�
 
 - 店舗名と合計は自動で入ります。
 - マルチ端末のレシートの金額は「（C）データ」に入ります。実際の回収額「マルチ端末（C）」は、写真やPDFに書かれていなければ自分で入力します。
-- 選べる台帳は、Googleではこのサイトで作ったものだけです。Excelでは OneDrive の「集金管理台帳」フォルダにある .xlsx も選べます。
+- 選べる台帳は、Googleではこのサイトで作ったものだけです。OneDrive では「集金管理台帳」フォルダにある .xlsx も選べます。
 
 ## ファイル
 
-- `template/ledger.xlsx` 空の台帳。様式や基本データを変えたら、元のExcelから作り直します: `python scripts/build-template.py 元ファイル.xlsx template/ledger.xlsx`
+- `template/ledger.xlsx` 空の台帳。元のExcelから作り直すと、手で書き足した店舗は消えます。
 - `data/` 利用者、APIキー、接続情報(暗号化済みの `db.enc` と、その鍵 `secret.key`)。両方そろうと中身を読めるので他人に渡さないでください。バックアップは2つ一緒に取ります。
+- 「ドキュメント」の「集金管理台帳」フォルダ: 台帳。このPCにしかないので、ときどき別の場所にコピーしてください。
 - `npm test` 動作確認
 
 ## 利用者の管理
