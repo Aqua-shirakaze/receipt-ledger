@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レシート集金台帳</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><h1>レシート集金台帳</h1><div id="who" hidden><span id="name"></span><button type="button" id="logout">ログアウト</button></div></header>
+<main>
+  <p id="message" role="alert" hidden></p>
+
+  <section id="auth" hidden>
+    <h2 id="authTitle"></h2>
+    <p class="note" id="authNote"></p>
+    <form id="authForm">
+      <label class="field">利用者ID <input id="loginName" autocomplete="username" autocapitalize="none" required></label>
+      <label class="field">パスワード <input id="loginPassword" type="password" required></label>
+      <label class="field" id="inviteBox">招待コード <input id="invite" autocomplete="off"></label>
+      <button class="primary" id="authSubmit"></button>
+      <button type="button" class="link plain" id="authSwitch"></button>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+  <details id="settings">
+    <summary>設定<span id="keyState"></span></summary>
+    <h3>Google GeminiのAPIキー</h3>
+    <p class="note">Geminiの利用料は、ここに入れたキーの持ち主に請求されます。キーは<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>で作れます。無料枠のキーでは、送った写真やPDFをGoogleが製品の改善に使い、担当者が見ることもあります。業務のレシートには、お支払いを設定したキーを使ってください。キーは暗号化して保存し、画面には末尾4文字だけを表示します。</p>
+    <form id="keyForm" class="line">
+      <label class="field grow">APIキー <input id="key" type="password" autocomplete="off" required></label>
+      <button id="keySave">登録</button>
+      <button type="button" class="link" id="keyRemove">登録を削除</button>
+    </form>
+    <h3>パスワードの変更</h3>
+    <form id="passwordForm" class="line">
+      <label class="field">今のパスワード <input id="current" type="password" autocomplete="current-password" required></label>
+      <label class="field">新しいパスワード（10文字以上） <input id="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button id="passwordSave">変更</button>
+    </form>
+    <div id="admin" hidden>
+      <h3>利用者の管理</h3>
+      <p class="note">使ってもらう人に、このサイトのアドレスと招待コードを伝えてください。招待コード: <code id="inviteCode"></code></p>
+      <div id="members"></div>
+    </div>
+  </details>
+
+  <section>
+    <h2>1. 保存先</h2>
+    <div id="accounts" role="radiogroup" aria-label="保存先のアカウント"></div>
+    <div id="providers" class="line"></div>
+    <div id="ledgerBox" hidden>
+      <label class="field">台帳
+        <select id="ledger"></select>
+      </label>
+      <div class="line">
+        <label class="field">新しい台帳の年月 <input type="month" id="month"></label>
+        <button type="button" id="create">台帳を作成</button>
+        <a id="open" target="_blank" rel="noopener" hidden>台帳を開く</a>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. レシートの写真・PDF</h2>
+    <label id="drop">
+      <input type="file" id="files" accept="image/*,application/pdf" multiple>
+      <span>写真やPDFを選ぶ、またはここにドラッグ</span>
+    </label>
+    <div id="photos"></div>
+    <div class="line">
+      <label class="field">集金会社 <input id="company" autocomplete="off"></label>
+      <label class="field">担当者 <input id="person" autocomplete="off"></label>
+      <button type="button" id="read" class="primary" disabled>AIで読み取る</button>
+    </div>
+  </section>
+
+  <section id="review" hidden>
+    <h2>3. 確認して保存</h2>
+    <p class="note">写真やPDFと見比べて、違うところは直してください。黄色の欄はAIが読み取りに迷った項目です。</p>
+    <div id="rows"></div>
+    <button type="button" id="save" class="primary">台帳に保存</button>
+  </section>
+  </div>
+</main>
+<datalist id="storeList"></datalist>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
