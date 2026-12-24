@@ -4,7 +4,7 @@ import { hostname as pcName, networkInterfaces } from 'node:os';
 import { UserError } from './errors.js';
 import { COLUMNS, FIRST_ROW, LAST_ROW, SHEET, STORE_SHEET, findStoreNo, planAppend, toCells, toStores } from './ledger.js';
 import { PROVIDERS, drive, finishLogin, listAccounts, removeAccount, startLogin } from './cloud.js';
-import { ACCOUNT, notepad } from './notepad.js';
+import { ACCOUNT, local } from './local.js';
 import { checkApiKey, readReceipts } from './receipt.js';
 import { changePassword, currentUser, login, logout, members, needsInvite, register, removeMember, resetMember } from './auth.js';
 import { db, save } from './store.js';
@@ -29,7 +29,7 @@ const STATIC = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 
-const storage = (user, account) => (account === ACCOUNT.id ? notepad : drive(user, account));
+const storage = (user, account) => (account === ACCOUNT.id ? local : drive(user, account));
 const stores = async (d, file) => toStores(await d.read(file, STORE_SHEET, 'A3:B2000'));
 
 // 同時に保存しても同じ行に書かないよう、保存は台帳ごとに1件ずつ処理する
@@ -168,7 +168,7 @@ export const server = http.createServer(async (req, res) => {
       return send(res, 200, 'application/json', '{}', { 'Set-Cookie': cookie(opened) });
     }
     if (!user) throw needLogin(); // 大きなファイルを受け取る前に確かめる
-    if (req.method === 'GET' && url.pathname.startsWith('/ledgers/')) return send(res, 200, 'text/plain; charset=utf-8', await notepad.readText(decodeURIComponent(url.pathname.slice(9))));
+    if (req.method === 'GET' && url.pathname.startsWith('/ledgers/')) return send(res, 200, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', await local.load(decodeURIComponent(url.pathname.slice(9))), { 'Content-Disposition': `attachment; filename*=UTF-8''${url.pathname.slice(9)}` });
     const handler = api[`${req.method} ${url.pathname}`];
     if (!handler) throw new UserError('見つかりません。', 404);
     const body = req.method === 'POST' ? await readJson(req, url.pathname === '/api/read' ? MAX_BODY : MAX_SMALL_BODY) : {};

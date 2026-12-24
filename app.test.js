@@ -2,7 +2,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,7 +42,8 @@ globalThis.fetch = async (input, init = {}) => {
 };
 
 const { server } = await import('./server.js');
-const { dateSerial, findStoreNo, planAppend, toCells } = await import('./ledger.js');
+const { SHEET, dateSerial, findStoreNo, planAppend, toCells } = await import('./ledger.js');
+const { openBook } = await import('./xlsx.js');
 after(() => { server.close(); rmSync(dir, { recursive: true }); });
 
 let sid = ''; // 今ログインしている利用者のCookie
@@ -214,7 +215,7 @@ for (const provider of ['google', 'microsoft']) {
     // 他の利用者からは、この保存先を使えない
     const owner = sid;
     await signIn('/api/login', { name: 'taro', password: PW });
-    assert.deepEqual((await request('GET', '/api/state')).body.accounts.map((a) => a.id), ['notepad']);
+    assert.deepEqual((await request('GET', '/api/state')).body.accounts.map((a) => a.id), ['local']);
     assert.equal((await request('POST', '/api/ledgers', { account })).status, 404);
     assert.equal((await request('POST', '/api/save', { account, ledger: 'L1', rows: [row] })).status, 404);
     sid = owner;
@@ -248,45 +249,36 @@ for (const provider of ['google', 'microsoft']) {
   });
 }
 
-test('メモ帳: 台帳作成 → 保存 → 手直し → 追記', async () => {
-  const account = 'notepad';
+test('このPCのExcel: 台帳作成 → 保存 → 追記', async () => {
+  const account = 'local';
   const { ledger } = (await request('POST', '/api/ledgers/create', { account, month: '2026-12' })).body;
   assert.equal((await request('POST', '/api/ledgers/create', { account, month: '2026-12' })).status, 409);
-  writeFileSync(join(dir, 'ledgers', '店舗一覧.txt'), '\uFEFF334\t見本A店\r\n392\t見本B店\r\n392\t重複店');
-  assert.deepEqual((await request('POST', '/api/stores', { account, ledger: ledger.id })).body.stores[0], { no: '334', name: '見本A店' });
   const file = join(dir, 'ledgers', ledger.id);
-  const add = (rows, more) => request('POST', '/api/save', { account, ledger: ledger.id, rows, ...more });
-  const tricky = { ...row, T: '=1+1\t改行\nあり' };
-  assert.deepEqual((await add([tricky])).body, { first: 8, last: 8 });
-  let lines = readFileSync(file, 'utf8').split('\r\n').map((l) => l.split('\t'));
-  assert.deepEqual(lines[3].slice(0, 2), ['2026年', '12月分']);
-  assert.deepEqual(lines[6].slice(0, 9), ['№', '集金会社', '担当者', '集金日', '集金時間', '店舗番号', '店舗名', '合計', '機器（A）']);
-  assert.equal(lines[6].length, 29);
-  assert.deepEqual(lines[7].slice(0, 12), ['1', 'テスト集金', '山田', '2026/12/08', '18:00', '392', '見本B店', '251400', '109500', '700', '141200', '141200']);
-  assert.equal(lines[7][19], "'=1+1 改行 あり");
-  assert.equal((await add([row])).status, 409); // 同じ日・同じ店舗
+  const { stores } = (await request('POST', '/api/stores', { account, ledger: ledger.id })).body;
+  const store = stores[3];
+  const add = (r, more) => request('POST', '/api/save', { account, ledger: ledger.id, rows: [{ ...row, F: store.no, ...r }], ...more });
+  const blank = openBook(readFileSync(file));
+  assert.deepEqual(blank.read(SHEET, 'A4:B4'), [['2026年', '12月分']]);
 
-  // メモ帳での手直し(改行の追加、ゼロなしの日付)を残したまま追記する。同時に保存しても混ざらない
-  writeFileSync(file, readFileSync(file, 'utf8').replace('2026/12/08', '2026/12/8').replace('山田', '手直し') + '\r\n\r\n');
-  assert.equal((await add([row])).status, 409);
-  const both = await Promise.all([add([{ ...row, D: '2026-12-09' }]), add([{ ...row, D: '2026-12-10', F: '999' }])]);
-  assert.deepEqual(both.map((r) => r.body.first), [9, 10]);
-  lines = readFileSync(file, 'utf8').split('\r\n').map((l) => l.split('\t'));
-  assert.deepEqual([lines[7][2], lines[8][3], lines[9][3], lines[9][6]], ['手直し', '2026/12/09', '2026/12/10', '']);
+  assert.deepEqual((await add({ T: '=1+1 <a> & "b"\n改行\u0001' })).body, { first: 8, last: 8 });
+  const book = openBook(readFileSync(file));
+  assert.deepEqual(book.read(SHEET, 'A8:M8')[0], [1, 'テスト集金', '山田', 46364, 0.75, Number(store.no), store.name, 251400, 109500, 700, 141200, 141200, '']);
+  assert.equal(book.read(SHEET, 'T8:T8')[0][0], '=1+1 <a> & "b"\n改行');
+  // 書いた行のほかは変わらない
+  assert.deepEqual(book.read(SHEET, 'A1:AF7'), blank.read(SHEET, 'A1:AF7'));
+  assert.deepEqual(book.read(SHEET, 'A9:AF1379'), blank.read(SHEET, 'A9:AF1379'));
+  assert.equal((await add({})).status, 409); // 同じ日・同じ店舗
 
-  const text = await request('GET', ledger.url);
-  assert.match(text.headers['content-type'], /text\/plain/);
-  assert.match(text.body, /手直し/);
+  const both = await Promise.all([add({ D: '2026-12-09' }), add({ D: '2026-12-10', F: '99999' })]);
+  assert.deepEqual(both.map((r) => r.body.first), [9, 10]); // 同時に保存しても混ざらない
+  assert.deepEqual(openBook(readFileSync(file)).read(SHEET, 'D8:D11').map((r) => r[0]), [46364, 46365, 46366, '']);
+
+  assert.equal((await request('GET', ledger.url)).status, 200);
   assert.equal((await request('GET', ledger.url, undefined, { Cookie: '' })).status, 401);
-  for (const bad of ['../db.enc', '..\\db.enc', '店舗一覧.txt']) {
+  for (const bad of ['../db.enc', '..\\db.enc', '~$' + ledger.id]) {
     assert.equal((await request('GET', `/ledgers/${encodeURIComponent(bad)}`)).status, 404);
     assert.equal((await request('POST', '/api/save', { account, ledger: bad, rows: [row] })).status, 404);
   }
-  const before = Buffer.from([0x93, 0xfa, 0x96, 0x7b]); // Shift_JISで保存された台帳は上書きしない
-  writeFileSync(file, before);
-  assert.equal((await add([row])).status, 409);
-  assert.deepEqual(readFileSync(file), before);
-  assert.deepEqual(readdirSync(join(dir, 'ledgers')).filter((f) => f.endsWith('.tmp')), []);
 });
 
 test('他サイトからの操作を拒否する', async () => {

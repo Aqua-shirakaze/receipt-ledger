@@ -149,7 +149,7 @@ async function loadState() {
         el('label', {},
           el('input', { type: 'radio', name: 'account', checked: a.id === account, onchange: () => { account = a.id; loadLedgers().catch((e) => show(e.message)); } }),
           `${a.label ?? label(a.provider)}　${a.email}`),
-        a.provider === 'notepad' ? '' : el('button', { type: 'button', className: 'link', textContent: '登録を解除', onclick: async () => {
+        a.provider === 'local' ? '' : el('button', { type: 'button', className: 'link', textContent: '登録を解除', onclick: async () => {
           if (!confirm(`${a.email} の登録を解除しますか？ 台帳ファイルは消えません。`)) return;
           try { await api('accounts/remove', { account: a.id }); await loadState(); } catch (e) { show(e.message); }
         } }))),
@@ -188,6 +188,7 @@ async function loadStores() {
   stores = new Map();
   if (id) {
     memory.set('ledger', id);
+    $('open').textContent = account === 'local' ? '台帳のコピーをダウンロード' : '台帳を開く';
     $('open').href = ledgers.find((l) => l.id === id).url;
     const list = (await api('stores', { account, ledger: id })).stores;
     if (id !== $('ledger').value) return;
