@@ -94,6 +94,7 @@ function renderSettings() {
   $('admin').hidden = !state.user.admin;
   if (!state.user.admin) return;
   $('inviteCode').textContent = state.invite;
+  $('addresses').textContent = state.addresses.length ? `　同じネットワークの端末から開くアドレス: ${state.addresses.join(' または ')}` : '';
   $('members').replaceChildren(
     ...state.members.filter((m) => m.id !== state.user.id).map((m) =>
       el('div', { className: 'account' }, m.name,
@@ -147,15 +148,15 @@ async function loadState() {
       el('div', { className: 'account' },
         el('label', {},
           el('input', { type: 'radio', name: 'account', checked: a.id === account, onchange: () => { account = a.id; loadLedgers().catch((e) => show(e.message)); } }),
-          `${label(a.provider)}　${a.email}`),
-        el('button', { type: 'button', className: 'link', textContent: '登録を解除', onclick: async () => {
+          `${a.label ?? label(a.provider)}　${a.email}`),
+        a.provider === 'notepad' ? '' : el('button', { type: 'button', className: 'link', textContent: '登録を解除', onclick: async () => {
           if (!confirm(`${a.email} の登録を解除しますか？ 台帳ファイルは消えません。`)) return;
           try { await api('accounts/remove', { account: a.id }); await loadState(); } catch (e) { show(e.message); }
         } }))),
   );
   $('providers').replaceChildren(
-    ...state.providers.map((p) =>
-      el('button', { type: 'button', disabled: !p.ready, textContent: p.ready ? `${p.label} を登録` : `${p.label}（未設定）`, onclick: () => (location.href = `/auth/${p.id}`) })),
+    ...state.providers.filter((p) => p.ready).map((p) =>
+      el('button', { type: 'button', textContent: `${p.label} を登録`, onclick: () => (location.href = `/auth/${p.id}`) })),
   );
   await loadLedgers();
 }

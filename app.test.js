@@ -2,14 +2,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const dir = mkdtempSync(join(tmpdir(), 'ledger-'));
 const PORT = 3987;
 Object.assign(process.env, {
-  PORT, DATA_DIR: dir,
+  PORT, DATA_DIR: dir, LEDGER_DIR: join(dir, 'ledgers'),
   GOOGLE_CLIENT_ID: 'g', GOOGLE_CLIENT_SECRET: 'gs', MICROSOFT_CLIENT_ID: 'm', MICROSOFT_CLIENT_SECRET: 'ms',
 });
 
@@ -214,7 +214,7 @@ for (const provider of ['google', 'microsoft']) {
     // 他の利用者からは、この保存先を使えない
     const owner = sid;
     await signIn('/api/login', { name: 'taro', password: PW });
-    assert.deepEqual((await request('GET', '/api/state')).body.accounts, []);
+    assert.deepEqual((await request('GET', '/api/state')).body.accounts.map((a) => a.id), ['notepad']);
     assert.equal((await request('POST', '/api/ledgers', { account })).status, 404);
     assert.equal((await request('POST', '/api/save', { account, ledger: 'L1', rows: [row] })).status, 404);
     sid = owner;
@@ -247,6 +247,47 @@ for (const provider of ['google', 'microsoft']) {
     assert.equal((await request('POST', '/api/ledgers', { account })).status, 404);
   });
 }
+
+test('メモ帳: 台帳作成 → 保存 → 手直し → 追記', async () => {
+  const account = 'notepad';
+  const { ledger } = (await request('POST', '/api/ledgers/create', { account, month: '2026-12' })).body;
+  assert.equal((await request('POST', '/api/ledgers/create', { account, month: '2026-12' })).status, 409);
+  writeFileSync(join(dir, 'ledgers', '店舗一覧.txt'), '\uFEFF334\t見本A店\r\n392\t見本B店\r\n392\t重複店');
+  assert.deepEqual((await request('POST', '/api/stores', { account, ledger: ledger.id })).body.stores[0], { no: '334', name: '見本A店' });
+  const file = join(dir, 'ledgers', ledger.id);
+  const add = (rows, more) => request('POST', '/api/save', { account, ledger: ledger.id, rows, ...more });
+  const tricky = { ...row, T: '=1+1\t改行\nあり' };
+  assert.deepEqual((await add([tricky])).body, { first: 8, last: 8 });
+  let lines = readFileSync(file, 'utf8').split('\r\n').map((l) => l.split('\t'));
+  assert.deepEqual(lines[3].slice(0, 2), ['2026年', '12月分']);
+  assert.deepEqual(lines[6].slice(0, 9), ['№', '集金会社', '担当者', '集金日', '集金時間', '店舗番号', '店舗名', '合計', '機器（A）']);
+  assert.equal(lines[6].length, 29);
+  assert.deepEqual(lines[7].slice(0, 12), ['1', 'テスト集金', '山田', '2026/12/08', '18:00', '392', '見本B店', '251400', '109500', '700', '141200', '141200']);
+  assert.equal(lines[7][19], "'=1+1 改行 あり");
+  assert.equal((await add([row])).status, 409); // 同じ日・同じ店舗
+
+  // メモ帳での手直し(改行の追加、ゼロなしの日付)を残したまま追記する。同時に保存しても混ざらない
+  writeFileSync(file, readFileSync(file, 'utf8').replace('2026/12/08', '2026/12/8').replace('山田', '手直し') + '\r\n\r\n');
+  assert.equal((await add([row])).status, 409);
+  const both = await Promise.all([add([{ ...row, D: '2026-12-09' }]), add([{ ...row, D: '2026-12-10', F: '999' }])]);
+  assert.deepEqual(both.map((r) => r.body.first), [9, 10]);
+  lines = readFileSync(file, 'utf8').split('\r\n').map((l) => l.split('\t'));
+  assert.deepEqual([lines[7][2], lines[8][3], lines[9][3], lines[9][6]], ['手直し', '2026/12/09', '2026/12/10', '']);
+
+  const text = await request('GET', ledger.url);
+  assert.match(text.headers['content-type'], /text\/plain/);
+  assert.match(text.body, /手直し/);
+  assert.equal((await request('GET', ledger.url, undefined, { Cookie: '' })).status, 401);
+  for (const bad of ['../db.enc', '..\\db.enc', '店舗一覧.txt']) {
+    assert.equal((await request('GET', `/ledgers/${encodeURIComponent(bad)}`)).status, 404);
+    assert.equal((await request('POST', '/api/save', { account, ledger: bad, rows: [row] })).status, 404);
+  }
+  const before = Buffer.from([0x93, 0xfa, 0x96, 0x7b]); // Shift_JISで保存された台帳は上書きしない
+  writeFileSync(file, before);
+  assert.equal((await add([row])).status, 409);
+  assert.deepEqual(readFileSync(file), before);
+  assert.deepEqual(readdirSync(join(dir, 'ledgers')).filter((f) => f.endsWith('.tmp')), []);
+});
 
 test('他サイトからの操作を拒否する', async () => {
   assert.equal((await request('POST', '/api/ledgers', {}, { Origin: 'https://evil.example' })).status, 403);
